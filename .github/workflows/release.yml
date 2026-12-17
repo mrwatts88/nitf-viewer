@@ -24,7 +24,7 @@ jobs:
       matrix:
         include:
           - name: macOS (universal)
-            os: macos-14
+            os: macos-latest
           - name: Windows (x64)
             os: windows-latest
           - name: Linux (x64)
