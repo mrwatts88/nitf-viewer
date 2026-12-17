@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NITF Viewer
+Comment=View NITF / NSIF imagery and metadata
+Exec=nitf-viewer %f
+Icon=nitf-viewer
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/x-nitf;application/vnd.nitf;
