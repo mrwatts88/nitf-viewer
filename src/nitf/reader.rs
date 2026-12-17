@@ -88,6 +88,22 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// Read a field whose value is computed from its bytes; `f` returns (value, raw text).
+    pub fn custom(
+        &mut self,
+        tag: &str,
+        name: &str,
+        len: usize,
+        f: impl FnOnce(&[u8]) -> (String, Option<String>),
+    ) -> Result<String> {
+        let offset = self.abs_pos();
+        let b = self.bytes(len)?;
+        let (value, raw) = f(b);
+        let raw = raw.unwrap_or_else(|| value.clone());
+        self.push_field(Field { tag: tag.into(), name: name.into(), raw, pretty: Some(value.clone()), offset, len });
+        Ok(value)
+    }
+
     /// Record a binary blob as a field with a hex/text preview.
     pub fn blob(&mut self, tag: &str, name: &str, len: usize) -> Result<&'a [u8]> {
         let offset = self.abs_pos();

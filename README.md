@@ -11,8 +11,12 @@ and every header field together. The fields are organized into sections, not dum
   Blocking, Extensions…) with plain-English field names, decoded values (dates, code tables,
   coordinates, colors) and the original NITF tag underneath. Filter by name, tag or value. Hover a value
   to see its byte offset and raw text, click it to copy, and use **Copy all** for the whole segment.
-- **TREs**: BLOCKA, GEOLOB, ICHIPB, STDIDC, USE00A and RPC00A/B are decoded field by field. Any other
-  TRE is shown as text or a hex dump. TREs that overflow into a `TRE_OVERFLOW` DES are decoded too.
+- **TREs**: about 65 extension types are decoded field by field, including the sensor and
+  exploitation ones (SENSRB, CSEXRA/CSEXRB, CSEPHA, the RSM sensor-model family, PIAIMC, ACFTB,
+  AIMIDB, BANDSB, MATESA, CCINFA…), with loops and conditional fields handled. The definitions come
+  from GDAL's [`nitf_spec.xml`](assets/gdal/), bundled as data and interpreted by the viewer.
+  Unknown TREs are shown as text or a hex dump. TREs that overflow into a `TRE_OVERFLOW` DES are
+  decoded too.
 - **Every segment type**: images, graphics/symbols, labels, text, data extensions (XML such as SICD
   metadata gets indented) and reserved extensions.
 - **Pixel statistics**: per-band histogram, min, max, mean and percentiles.
@@ -46,6 +50,7 @@ Open a file with the **Open…** button, ⌘O / Ctrl+O, by dragging it onto the 
 ```sh
 nitf-viewer path/to/image.ntf
 nitf-viewer --dump path/to/image.ntf   # print the structure and decode check, no window
+NITF_DUMP_FIELDS=1 nitf-viewer --dump path/to/image.ntf   # ...including every decoded TRE field
 ```
 
 ## Building from source
@@ -81,6 +86,7 @@ a palette map; masked blocks; NITF 2.0; and float32 elevation marked Confidentia
 
 ```
 src/nitf/        parser: file & segment headers, TREs, code tables, pixel decoding
+assets/gdal/     GDAL's TRE definitions (MIT, see NOTICE.md), interpreted by src/nitf/tre_spec.rs
 src/render.rs    statistics, stretch, band mapping, lookup tables
 src/app.rs       the egui user interface
 scripts/         sample generator, icon generator, macOS bundler
@@ -88,4 +94,5 @@ scripts/         sample generator, icon generator, macOS bundler
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The bundled TRE definitions in `assets/gdal/` are from GDAL, also MIT;
+see [assets/gdal/NOTICE.md](assets/gdal/NOTICE.md).

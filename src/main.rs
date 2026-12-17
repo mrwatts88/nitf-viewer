@@ -17,6 +17,19 @@ fn main() -> eframe::Result<()> {
         println!("NITF Viewer {}\n\nUsage: nitf-viewer [FILE]\n\nOpens a NITF 2.0 / 2.1 or NSIF 1.0 file and shows its imagery and metadata.", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    if let Some(i) = args.iter().position(|a| a == "--decode-tres") {
+        // Decode a raw stream of TREs (CETAG + CEL + data, back to back) from a file.
+        let Some(data) = args.get(i + 1).and_then(|p| std::fs::read(p).ok()) else {
+            eprintln!("Usage: nitf-viewer --decode-tres FILE");
+            std::process::exit(2);
+        };
+        let mut g = nitf::Group::new("TREs");
+        g.groups = nitf::tre::parse_tres(&data, 0);
+        let mut root = nitf::Group::new("root");
+        root.groups.push(g);
+        print_tres(&root);
+        return Ok(());
+    }
     if let Some(i) = args.iter().position(|a| a == "--dump") {
         return dump(args.get(i + 1).map(PathBuf::from));
     }
@@ -62,6 +75,7 @@ fn dump(path: Option<PathBuf>) -> eframe::Result<()> {
         if let Some(note) = &s.header.note {
             println!("    note: {note}");
         }
+        print_tres(&s.header);
         if let Some(info) = &s.image {
             match nitf::image::decode(info, &f.data, 8192, 48 << 20) {
                 Ok(r) => {
@@ -85,4 +99,34 @@ fn dump(path: Option<PathBuf>) -> eframe::Result<()> {
         println!("warning: {w}");
     }
     Ok(())
+}
+
+fn print_tres(g: &nitf::Group) {
+    for sub in &g.groups {
+        if sub.title.starts_with("TREs") {
+            for t in &sub.groups {
+                println!(
+                    "    TRE {} ({}): {} fields{}",
+                    t.title,
+                    if t.subtitle.is_empty() { "no definition" } else { &t.subtitle },
+                    t.field_count(),
+                    t.note.as_ref().map(|n| format!(" — {n}")).unwrap_or_default()
+                );
+                if std::env::var_os("NITF_DUMP_FIELDS").is_some() {
+                    print_fields(t);
+                }
+            }
+        } else {
+            print_tres(sub);
+        }
+    }
+}
+
+fn print_fields(g: &nitf::Group) {
+    for f in &g.fields {
+        println!("      {}={}", f.tag, f.raw);
+    }
+    for s in &g.groups {
+        print_fields(s);
+    }
 }

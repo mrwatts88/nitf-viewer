@@ -5,6 +5,7 @@ pub mod image;
 pub mod model;
 pub mod reader;
 pub mod tre;
+pub mod tre_spec;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

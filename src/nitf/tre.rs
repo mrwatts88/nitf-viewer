@@ -243,10 +243,28 @@ fn parse_one(tag: &str, rec: &[u8], truncated: bool, base: u64) -> Group {
     let body_len = rec.len() - 11;
     let mut note = None;
 
+    let spec = super::tre_spec::lookup(tag);
     match def {
         Some(d) if def_len(d.items) == body_len => {
             if let Err(e) = read_items(&mut r, d.items) {
                 note = Some(format!("Decoding stopped: {e}"));
+            }
+        }
+        _ if spec.is_some() => {
+            match super::tre_spec::decode(spec.unwrap(), &mut r, rec.len()) {
+                Ok(0) => {}
+                Ok(n) => {
+                    note = Some(format!("{n} byte(s) at the end are not covered by the {tag} definition."));
+                    let _ = r.blob("(extra)", "Trailing bytes", n);
+                }
+                Err(e) => {
+                    note = Some(format!("Decoding stopped: {e}. The full record is shown raw below."));
+                    let mut raw = Reader::new(rec, base, "raw");
+                    let _ = raw.bytes(11);
+                    let _ = raw.blob("CEDATA", "Data (raw)", body_len);
+                    let g = raw.finish(None);
+                    r.current_mut().fields.extend(g.fields);
+                }
             }
         }
         Some(d) => {
@@ -264,8 +282,15 @@ fn parse_one(tag: &str, rec: &[u8], truncated: bool, base: u64) -> Group {
     if truncated {
         note = Some("This extension runs past the end of its container.".into());
     }
+    let note_from_decoder = r.current_mut().note.take();
     let mut g = r.finish(None);
-    g.subtitle = def.map(|d| d.name.to_string()).unwrap_or_default();
+    if note.is_none() {
+        note = note_from_decoder;
+    }
+    g.subtitle = def
+        .map(|d| d.name.to_string())
+        .or_else(|| super::tre_spec::title(tag).map(str::to_string))
+        .unwrap_or_default();
     g.note = note;
     g
 }
