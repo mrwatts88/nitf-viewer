@@ -70,18 +70,51 @@ in the app for this list.
 | Copy a value | Click it (right-click for raw value or tag) | |
 | Shortcuts panel | **?** button | ? or F1, Esc to close |
 
+To save what you're looking at, use **Save as PNG…** in the Display section. It keeps your band,
+stretch, gamma and invert settings.
+
 ### Command line
 
 ```text
-nitf-viewer [FILE]               Open the viewer, optionally with FILE loaded
-nitf-viewer --dump FILE          Print FILE's segments, TREs and an image decode check, then exit
-nitf-viewer --decode-tres FILE   Decode a raw stream of TREs (tag, length, data, ...) and exit
-nitf-viewer --help | --version
+nitf-viewer [FILE]                    Open the viewer, optionally with FILE loaded
+nitf-viewer --json FILE               Print the full structure as JSON
+nitf-viewer --render FILE [OPTIONS]   Render an image segment to PNG
+nitf-viewer --dump FILE               Short human-readable summary and decode check
+nitf-viewer --decode-tres FILE        Decode a raw stream of TREs
 ```
 
-Set `NITF_DUMP_FIELDS=1` with `--dump` or `--decode-tres` to also print every decoded TRE field.
-On macOS the binary is inside the app bundle:
-`"/Applications/NITF Viewer.app/Contents/MacOS/nitf-viewer" --dump image.ntf`.
+Render options: `-o out.png`, `--image N`, `--bands 3,2,1` (or one band for grayscale),
+`--stretch auto|minmax|full`, `--gamma 1.5`, `--invert`, `--no-lut`, `--max-size 2048`.
+Run `nitf-viewer --help` for details. On macOS the binary is inside the app bundle:
+`"/Applications/NITF Viewer.app/Contents/MacOS/nitf-viewer" --json image.ntf`.
+
+### For scripts and agents
+
+The viewer is read-only, and these two modes expose everything it shows without opening a window:
+
+- **`--json`** prints the parsed file as JSON. Every header field and decoded TRE field is there,
+  with its tag, plain-English name, decoded value, raw value and byte offset. An agent can answer
+  questions like "which sensor collected this?" with no NITF knowledge:
+
+  ```sh
+  nitf-viewer --json image.ntf | jq '.segments[].tres[] | select(.title=="CSEXRA")'
+  nitf-viewer --json image.ntf | jq -r '.segments[] | select(.kind=="image") | "\(.title): \(.image.columns)x\(.image.rows) \(.image.compression_name)"'
+  ```
+
+  The layout: top-level `format`, `title`, `classification` and `warnings`, plus `segments[]`.
+  Each segment has `kind`, `title`, offsets and lengths, `image` (size, bands, pixel type,
+  compression, corner lat/lon) for image segments, `text` for text and XML payloads, `tres[]` with
+  the segment's decoded TREs, and `header`. `header` is the full field tree as the inspector shows
+  it: groups with `title`, `fields[]` and nested `groups[]`. Each field has `tag`, `name`, `value`,
+  `offset` and `length`, plus `raw` when the decoded value differs. `tres[]` is a convenience copy
+  of the TRE groups that also appear inside `header`, so scope recursive searches to one or the
+  other. `schema_version` changes if the layout changes incompatibly.
+
+- **`--render`** writes the imagery as a PNG, so an agent that can look at images sees what a
+  person would, e.g. `nitf-viewer --render image.ntf --bands 4,3,2 --max-size 1024 -o look.png`.
+
+Exit status is 0 on success, 1 when a file can't be read or rendered, and 2 for usage errors, with
+the reason on stderr.
 
 ## Sample files
 

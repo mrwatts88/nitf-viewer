@@ -20,7 +20,8 @@ Use `--release` when looking at large images; debug builds decode much more slow
 ## Code layout
 
 ```
-src/main.rs           command-line handling, --dump / --decode-tres
+src/main.rs           command-line handling: --json, --render, --dump, --decode-tres
+src/export.rs         JSON output, PNG rendering and writing (shared by the CLI and the app)
 src/app.rs            the egui user interface
 src/render.rs         band statistics, stretch, band mapping, lookup tables
 src/nitf/mod.rs       file header and segment subheaders (NITF 2.0, 2.1, NSIF 1.0)

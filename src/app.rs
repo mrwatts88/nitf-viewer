@@ -71,6 +71,8 @@ pub struct App {
     show_help: bool,
     focus_filter: bool,
     zoom_cmd: Option<ZoomCmd>,
+    /// A short message for the status bar (e.g. "Saved …"), with when it was posted.
+    notice: Option<(String, std::time::Instant)>,
     /// Development aid: capture the window to a PNG after the UI settles, then exit.
     /// Set NITF_VIEWER_SCREENSHOT=out.png (and optionally NITF_VIEWER_SEGMENT=n).
     screenshot: Option<(PathBuf, u32)>,
@@ -93,6 +95,7 @@ impl App {
             show_help: false,
             focus_filter: false,
             zoom_cmd: None,
+            notice: None,
             screenshot: std::env::var_os("NITF_VIEWER_SCREENSHOT").map(|p| (PathBuf::from(p), 0)),
         };
         if let Some(p) = path {
@@ -396,6 +399,9 @@ impl App {
                 if self.pending.is_some() {
                     ui.spinner();
                     ui.label("Decoding image…");
+                } else if let Some((msg, _)) = self.notice.as_ref().filter(|(_, t)| t.elapsed().as_secs_f32() < 5.0) {
+                    ui.label(RichText::new(format!("✔ {msg}")).color(Color32::from_rgb(0x60, 0xd0, 0x70)));
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
                 } else if !self.hover.text.is_empty() {
                     ui.label(RichText::new(&self.hover.text).monospace());
                 } else if let Some(f) = &self.file {
@@ -563,10 +569,11 @@ impl App {
         let filter = self.filter.trim().to_lowercase();
         let hide_empty = self.hide_empty;
         let view = self.view.as_mut().filter(|v| v.seg == self.selected);
+        let mut save_png = false;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if let (Some(v), Some(info)) = (view, seg.image.as_ref()) {
                 if filter.is_empty() {
-                    display_section(ui, v, info);
+                    save_png = display_section(ui, v, info);
                     stats_section(ui, v, info);
                 }
             }
@@ -586,6 +593,31 @@ impl App {
                 ui.vertical_centered(|ui| ui.label(RichText::new("No fields match the filter.").weak()));
             }
         });
+        if save_png {
+            self.save_png();
+        }
+    }
+
+    /// Save the selected image, as currently displayed, to a PNG chosen by the user.
+    fn save_png(&mut self) {
+        let (Some(f), Some(view)) = (&self.file, self.view.as_ref().filter(|v| v.seg == self.selected)) else { return };
+        let seg = &f.segments[self.selected];
+        let Some(info) = seg.image.as_ref() else { return };
+        let stem = f.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "image".into());
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Save image as PNG")
+            .set_file_name(format!("{stem}_image{}.png", seg.index))
+            .add_filter("PNG image", &["png"])
+            .save_file()
+        else {
+            return;
+        };
+        let img = render::render(&view.raster, &view.stats, info, &view.display);
+        let msg = match crate::export::write_png(&path, &img) {
+            Ok(()) => format!("Saved {} ({} × {})", path.display(), img.width(), img.height()),
+            Err(e) => format!("Could not save the PNG: {e}"),
+        };
+        self.notice = Some((msg, std::time::Instant::now()));
     }
 
     fn central(&mut self, ui: &mut egui::Ui) {
@@ -810,7 +842,9 @@ const CHANNEL_COLORS: [Color32; 3] = [
 
 /// Display controls, laid out vertically for the sidebar, with a histogram that shows the
 /// current stretch range.
-fn display_section(ui: &mut egui::Ui, view: &mut ImageView, info: &crate::nitf::ImageInfo) {
+/// Returns true when "Save as PNG…" was clicked.
+fn display_section(ui: &mut egui::Ui, view: &mut ImageView, info: &crate::nitf::ImageInfo) -> bool {
+    let mut save = false;
     egui::CollapsingHeader::new(RichText::new("Display").strong().size(14.0))
         .id_salt(("display", view.seg))
         .default_open(true)
@@ -904,8 +938,22 @@ fn display_section(ui: &mut egui::Ui, view: &mut ImageView, info: &crate::nitf::
                     }
                 });
             });
+            ui.add_space(2.0);
+            let tip = if raster.step > 1 {
+                format!(
+                    "Save the image with these display settings. This large image is shown at 1/{} resolution, \
+                     and the PNG is saved at that size ({} × {}).",
+                    raster.step, raster.width, raster.height
+                )
+            } else {
+                format!("Save the image with these display settings ({} × {} px)", raster.width, raster.height)
+            };
+            if ui.add_sized([ui.available_width(), 26.0], egui::Button::new("💾  Save as PNG…")).on_hover_text(tip).clicked() {
+                save = true;
+            }
         });
     ui.add_space(4.0);
+    save
 }
 
 fn readout(view: &ImageView, info: &crate::nitf::ImageInfo, x: usize, y: usize) -> String {
