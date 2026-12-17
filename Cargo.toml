@@ -1,6 +1,6 @@
 [package]
 name = "nitf-viewer"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 description = "A desktop viewer for NITF 2.0 / 2.1 and NSIF 1.0 imagery and metadata"
 license = "MIT"
