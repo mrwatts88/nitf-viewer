@@ -24,6 +24,14 @@ struct Pending {
     rx: Receiver<DecodeResult>,
 }
 
+#[derive(Clone, Copy)]
+enum ZoomCmd {
+    In,
+    Out,
+    Fit,
+    Actual,
+}
+
 struct Tile {
     tex: TextureHandle,
     /// Position and size in raster pixels.
@@ -60,6 +68,9 @@ pub struct App {
     pending: Option<Pending>,
     hover: Hover,
     show_warnings: bool,
+    show_help: bool,
+    focus_filter: bool,
+    zoom_cmd: Option<ZoomCmd>,
     /// Development aid: capture the window to a PNG after the UI settles, then exit.
     /// Set NITF_VIEWER_SCREENSHOT=out.png (and optionally NITF_VIEWER_SEGMENT=n).
     screenshot: Option<(PathBuf, u32)>,
@@ -79,6 +90,9 @@ impl App {
             pending: None,
             hover: Hover::default(),
             show_warnings: false,
+            show_help: false,
+            focus_filter: false,
+            zoom_cmd: None,
             screenshot: std::env::var_os("NITF_VIEWER_SCREENSHOT").map(|p| (PathBuf::from(p), 0)),
         };
         if let Some(p) = path {
@@ -92,6 +106,7 @@ impl App {
         if let Ok(q) = std::env::var("NITF_VIEWER_FILTER") {
             app.filter = q;
         }
+        app.show_help = std::env::var_os("NITF_VIEWER_HELP").is_some();
         app
     }
 
@@ -227,6 +242,7 @@ impl eframe::App for App {
             .show(ui, |ui| self.central(ui));
 
         self.warnings_window(&ctx);
+        self.help_window(&ctx);
         drop_overlay(&ctx);
         self.maybe_screenshot(&ctx);
     }
@@ -265,6 +281,43 @@ impl App {
         if open {
             self.open_dialog();
         }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+            self.focus_filter = true;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
+            self.show_help = !self.show_help;
+        }
+        // Single-key shortcuts only apply when no text field is being edited.
+        if !ctx.egui_wants_keyboard_input() {
+            let (help, esc, fit, actual, zin, zout) = ctx.input(|i| {
+                let plain = !i.modifiers.command && !i.modifiers.alt;
+                (
+                    plain && i.key_pressed(egui::Key::Questionmark),
+                    i.key_pressed(egui::Key::Escape),
+                    plain && i.key_pressed(egui::Key::F),
+                    plain && i.key_pressed(egui::Key::Num1),
+                    plain && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)),
+                    plain && i.key_pressed(egui::Key::Minus),
+                )
+            });
+            if help {
+                self.show_help = !self.show_help;
+            }
+            if esc {
+                self.show_help = false;
+            }
+            self.zoom_cmd = if fit {
+                Some(ZoomCmd::Fit)
+            } else if actual {
+                Some(ZoomCmd::Actual)
+            } else if zin {
+                Some(ZoomCmd::In)
+            } else if zout {
+                Some(ZoomCmd::Out)
+            } else {
+                self.zoom_cmd
+            };
+        }
         // Keyboard navigation between segments when no text field has focus.
         if self.file.is_some() && !ctx.egui_wants_keyboard_input() {
             let n = self.file.as_ref().unwrap().segments.len();
@@ -297,6 +350,14 @@ impl App {
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     egui::global_theme_preference_buttons(ui);
+                    ui.add_space(6.0);
+                    if ui
+                        .selectable_label(self.show_help, RichText::new(" ? ").strong())
+                        .on_hover_text("Keyboard & mouse shortcuts (F1 or ?)")
+                        .clicked()
+                    {
+                        self.show_help = !self.show_help;
+                    }
                 });
             });
             ui.add_space(4.0);
@@ -358,6 +419,68 @@ impl App {
         self.hover.text.clear();
     }
 
+    fn help_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.show_help;
+        let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
+        egui::Window::new("Keyboard & mouse")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(360.0)
+            .anchor(egui::Align2::RIGHT_TOP, vec2(-16.0, 56.0))
+            .show(ctx, |ui| {
+                let sections: [(&str, Vec<(String, &str)>); 4] = [
+                    ("FILE", vec![
+                        (format!("{cmd}O"), "Open a file"),
+                        ("Drag & drop".into(), "Open a file dropped on the window"),
+                        ("↑  ↓".into(), "Previous / next segment"),
+                    ]),
+                    ("IMAGE", vec![
+                        ("Drag".into(), "Pan"),
+                        ("Scroll / pinch".into(), "Zoom at the pointer"),
+                        ("Double-click  or  F".into(), "Fit to window"),
+                        ("1".into(), "Actual size (1 image px : 1 screen px)"),
+                        ("+  −".into(), "Zoom in / out"),
+                        ("Hover".into(), "Pixel values and lat/lon in the status bar"),
+                    ]),
+                    ("METADATA", vec![
+                        (format!("{cmd}F"), "Filter fields by name, tag or value"),
+                        ("Click a value".into(), "Copy it"),
+                        ("Right-click".into(), "Copy value, raw value or tag"),
+                        ("Hover a value".into(), "Byte offset and raw text"),
+                    ]),
+                    ("HELP", vec![("?  or  F1".into(), "Show / hide this panel"), ("Esc".into(), "Close it")]),
+                ];
+                egui::Grid::new("shortcuts").num_columns(2).spacing(vec2(18.0, 6.0)).min_col_width(130.0).show(ui, |ui| {
+                    for (i, (title, rows)) in sections.iter().enumerate() {
+                        let heading = RichText::new(*title).small().strong().weak();
+                        if i > 0 {
+                            // Extra space above every heading after the first.
+                            ui.vertical(|ui| {
+                                ui.add_space(8.0);
+                                ui.label(heading);
+                            });
+                        } else {
+                            ui.label(heading);
+                        }
+                        ui.end_row();
+                        for (k, v) in rows {
+                            ui.label(RichText::new(k).strong());
+                            ui.label(*v);
+                            ui.end_row();
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("NITF Viewer {}", env!("CARGO_PKG_VERSION"))).weak());
+                    ui.hyperlink_to("Project page", env!("CARGO_PKG_REPOSITORY"));
+                });
+            });
+        self.show_help = open;
+    }
+
     fn warnings_window(&mut self, ctx: &egui::Context) {
         let Some(f) = &self.file else { return };
         let mut open = self.show_warnings;
@@ -413,11 +536,15 @@ impl App {
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.add(
+            let resp = ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
-                    .hint_text("🔍 Filter fields by name, tag or value")
+                    .hint_text("🔍 Filter fields by name, tag or value  (⌘F)")
                     .desired_width(ui.available_width() - 110.0),
             );
+            if self.focus_filter {
+                resp.request_focus();
+                self.focus_filter = false;
+            }
             ui.checkbox(&mut self.hide_empty, "Hide empty");
         });
         ui.add_space(2.0);
@@ -490,6 +617,8 @@ impl App {
             if ui.add(egui::Button::new(RichText::new("Choose file…").size(15.0)).min_size(vec2(160.0, 32.0))).clicked() {
                 self.open_dialog();
             }
+            ui.add_space(6.0);
+            ui.label(RichText::new("Press ? for keyboard and mouse shortcuts").small().weak());
             if let Some(e) = &self.error {
                 ui.add_space(20.0);
                 ui.set_max_width(560.0);
@@ -538,6 +667,16 @@ impl App {
             view.zoom = fit;
             view.center = vec2(rw / 2.0, rh / 2.0);
             view.needs_fit = false;
+        }
+
+        // Keyboard zoom.
+        let ppp_now = ui.ctx().pixels_per_point();
+        match self.zoom_cmd.take() {
+            Some(ZoomCmd::In) => zoom_about(view, rect, rect.center(), 1.25, fit),
+            Some(ZoomCmd::Out) => zoom_about(view, rect, rect.center(), 1.0 / 1.25, fit),
+            Some(ZoomCmd::Fit) => view.needs_fit = true,
+            Some(ZoomCmd::Actual) => view.zoom = view.raster.step as f32 / ppp_now,
+            None => {}
         }
 
         // Pan & zoom.

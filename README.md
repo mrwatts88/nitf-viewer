@@ -1,22 +1,39 @@
 # NITF Viewer
 
+[![Build & Release](https://github.com/mrwatts88/nitf-viewer/actions/workflows/release.yml/badge.svg)](https://github.com/mrwatts88/nitf-viewer/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/mrwatts88/nitf-viewer)](https://github.com/mrwatts88/nitf-viewer/releases/latest)
+
 A fast, native desktop viewer for **NITF 2.0 / 2.1** and **NSIF 1.0** files. It shows the imagery
 and every header field together. The fields are organized into sections, not dumped as a wall of text.
 
-- **Imagery**: pan with drag, zoom with scroll or pinch, double-click to fit, and a 1:1 button. Hover any
-  pixel to read its raw band values and an approximate lat/lon taken from the image corner coordinates.
-- **Display controls**: choose bands for color or single-band views, set the stretch (2–98% auto,
-  min–max, or full bit depth), adjust gamma, invert, and apply the file's lookup tables.
+![NITF Viewer showing a terrain image, display controls and decoded metadata](docs/screenshot.png)
+
+## Download
+
+**[Get the latest release →](https://github.com/mrwatts88/nitf-viewer/releases/latest)**
+
+| Platform | File | Notes |
+|---|---|---|
+| macOS (Apple silicon + Intel) | `NITF-Viewer-<ver>-macos.dmg` | Drag to Applications. The app isn't notarized, so the first launch needs right-click → **Open**. |
+| Windows 10/11 (x64) | `NITF-Viewer-<ver>-windows-x64.exe` | Single file, no installer. SmartScreen may ask you to click **More info → Run anyway**. |
+| Linux (x64) | `NITF-Viewer-<ver>-linux-x64.tar.gz` | Single binary plus a `.desktop` file and icon. Runs on X11 and Wayland. |
+
+## Features
+
+- **Imagery**: pan, zoom and fit, with a readout of raw band values and approximate lat/lon under
+  the pointer.
+- **Display controls** in the sidebar: color or single-band views with any band on any channel,
+  stretch (2–98% auto, min–max, or full bit depth), gamma, invert, and the file's own lookup
+  tables. A histogram marks the current stretch range.
 - **Metadata inspector**: collapsible groups (Identification, Security, Pixels, Geolocation, Bands,
   Blocking, Extensions…) with plain-English field names, decoded values (dates, code tables,
-  coordinates, colors) and the original NITF tag underneath. Filter by name, tag or value. Hover a value
-  to see its byte offset and raw text, click it to copy, and use **Copy all** for the whole segment.
+  coordinates, colors) and the original NITF tag underneath. Filter by name, tag or value. Hover a
+  value to see its byte offset and raw text, click it to copy, and use **Copy all** for the whole
+  segment.
 - **TREs**: about 65 extension types are decoded field by field, including the sensor and
   exploitation ones (SENSRB, CSEXRA/CSEXRB, CSEPHA, the RSM sensor-model family, PIAIMC, ACFTB,
-  AIMIDB, BANDSB, MATESA, CCINFA…), with loops and conditional fields handled. The definitions come
-  from GDAL's [`nitf_spec.xml`](assets/gdal/), bundled as data and interpreted by the viewer.
-  Unknown TREs are shown as text or a hex dump. TREs that overflow into a `TRE_OVERFLOW` DES are
-  decoded too.
+  AIMIDB, BANDSB, MATESA, CCINFA…), with loops and conditional fields handled. TREs in a
+  `TRE_OVERFLOW` data extension are decoded too. Unknown TREs are shown as text or a hex dump.
 - **Every segment type**: images, graphics/symbols, labels, text, data extensions (XML such as SICD
   metadata gets indented) and reserved extensions.
 - **Pixel statistics**: per-band histogram, min, max, mean and percentiles.
@@ -35,62 +52,46 @@ Complex SAR data stored as I/Q band pairs (e.g. SICD) gets a derived **Magnitude
 Very large images are previewed at reduced resolution (up to 8192 px on the long side). The status
 bar always reports full-resolution coordinates.
 
-## Download & run
+## Using it
 
-Pre-built downloads come from GitHub Actions (see *Releasing* below):
+Open a file with **Open…**, by dragging it onto the window, or from the command line. Press **?**
+in the app for this list.
 
-| Platform | File | Notes |
+| | Mouse | Keyboard |
 |---|---|---|
-| macOS (Apple silicon + Intel) | `NITF-Viewer-<ver>-macos.dmg` | Drag to Applications. The app isn't notarized, so the first launch needs right-click → **Open**. |
-| Windows 10/11 (x64) | `NITF-Viewer-<ver>-windows-x64.exe` | Single file, no installer. SmartScreen may ask you to click **More info → Run anyway**. |
-| Linux (x64) | `NITF-Viewer-<ver>-linux-x64.tar.gz` | Single binary plus a `.desktop` file and icon. Runs on X11 and Wayland. |
+| Open a file | **Open…** button, or drag & drop | ⌘O / Ctrl+O |
+| Previous / next segment | Click in the Contents list | ↑ / ↓ |
+| Pan | Drag the image | |
+| Zoom | Scroll or pinch (zooms at the pointer) | + / − |
+| Fit to window | Double-click, or **Fit** | F |
+| Actual size (1 image px : 1 screen px) | **1:1** | 1 |
+| Read pixel values and lat/lon | Hover the image (status bar) | |
+| Filter metadata fields | Filter box | ⌘F / Ctrl+F |
+| Copy a value | Click it (right-click for raw value or tag) | |
+| Shortcuts panel | **?** button | ? or F1, Esc to close |
 
-Open a file with the **Open…** button, ⌘O / Ctrl+O, by dragging it onto the window, or from the command line:
+### Command line
 
-```sh
-nitf-viewer path/to/image.ntf
-nitf-viewer --dump path/to/image.ntf   # print the structure and decode check, no window
-NITF_DUMP_FIELDS=1 nitf-viewer --dump path/to/image.ntf   # ...including every decoded TRE field
+```text
+nitf-viewer [FILE]               Open the viewer, optionally with FILE loaded
+nitf-viewer --dump FILE          Print FILE's segments, TREs and an image decode check, then exit
+nitf-viewer --decode-tres FILE   Decode a raw stream of TREs (tag, length, data, ...) and exit
+nitf-viewer --help | --version
 ```
 
-## Building from source
-
-Requires a Rust toolchain (`rustup`).
-
-```sh
-cargo run --release -- samples/rgb_uncompressed.ntf
-cargo test
-scripts/bundle-macos.sh        # macOS: universal .app, .zip and .dmg in dist/
-```
-
-## Releasing
-
-`.github/workflows/release.yml` builds and tests on macOS, Windows and Linux for every push and pull
-request, and keeps the binaries as workflow artifacts. To publish downloads, push a version tag:
-
-```sh
-git tag v0.1.0 && git push origin v0.1.0
-```
-
-That creates a GitHub Release with the macOS `.dmg`/`.zip`, the Windows `.exe`/`.zip` and the Linux
-`.tar.gz` attached. To get rid of the macOS Gatekeeper warning, sign with a Developer ID
-(`MACOS_SIGN_IDENTITY=... scripts/bundle-macos.sh`) and notarize the `.dmg`.
+Set `NITF_DUMP_FIELDS=1` with `--dump` or `--decode-tres` to also print every decoded TRE field.
+On macOS the binary is inside the app bundle:
+`"/Applications/NITF Viewer.app/Contents/MacOS/nitf-viewer" --dump image.ntf`.
 
 ## Sample files
 
-`samples/` holds synthetic test files generated by `scripts/make_samples.py` (needs numpy and Pillow):
-uncompressed RGB with TREs, text and XML; blocked 16-bit; JPEG; JPEG 2000; 12-bit multispectral;
-a palette map; masked blocks; NITF 2.0; and float32 elevation marked Confidential to show the banner.
+[`samples/`](samples/) has synthetic files covering each decoder: uncompressed RGB with TREs, text
+and XML; blocked 16-bit; JPEG; JPEG 2000; 12-bit multispectral; a palette map; masked blocks;
+NITF 2.0; and float32 elevation marked Confidential to show the banner.
 
-## Layout
+## Contributing
 
-```
-src/nitf/        parser: file & segment headers, TREs, code tables, pixel decoding
-assets/gdal/     GDAL's TRE definitions (MIT, see NOTICE.md), interpreted by src/nitf/tre_spec.rs
-src/render.rs    statistics, stretch, band mapping, lookup tables
-src/app.rs       the egui user interface
-scripts/         sample generator, icon generator, macOS bundler
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing, adding TRE definitions and releasing.
 
 ## License
 
